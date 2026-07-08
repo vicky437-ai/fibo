@@ -1,0 +1,448 @@
+# =============================================================================
+# semantic_kg.yaml  —  Cortex Analyst semantic model 1 of 3
+# Project : Ontology on Snowflake POC (Financial Services)
+# Phase   : 5 — Semantic models (L4_SEMANTIC). Trial ssis_poc / DB ONTOLOGY_POC.
+#
+# WHY THIS MODEL: the "Knowledge Graph" model — concrete, fast, explicit-type
+# questions answered straight off the raw L1 instance tables:
+#   "Who are the direct shareholders of CORP_0003?", "List all banks",
+#   "Which corporations issued bonds?", "What is the ownership % on that edge?"
+# Routing intent: concrete / direct / single-hop questions -> THIS model.
+# (Polymorphic reasoning, effective ownership and UBO -> semantic_ontology.yaml;
+#  ontology introspection -> semantic_governance.yaml.)
+#
+# Cortex Analyst semantic model spec:
+#   https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst/semantic-model-spec
+# Spec-conformance (verified against the fetched spec):
+#   - Numeric columns are `facts:` (row-level) or `metrics:` (aggregation IN expr);
+#     there is NO `measures:`/`default_aggregation:` block.
+#   - `relationships:`, `verified_queries:`, `filters:` are spec-confirmed keys.
+#   - No VARIANT/OBJECT/ARRAY data types: PROPS is never exposed raw — only cast
+#     scalar extractions (PROPS:pct::number, PROPS:jurisdiction::string, ...).
+# Every base_table and every expr references a REAL object/column defined in
+# 01_physical_model.sql and 04_generated_views.sql.
+# =============================================================================
+name: knowledge_graph
+description: >-
+  Concrete knowledge-graph view of the financial-services entity graph: node
+  instances (companies, funds, trusts, banks, people, instruments, events) and
+  the directed relationship instances between them (ownership, control,
+  guarantees, counterparty links, issuance, corporate parentage). Use for
+  explicit, direct, single-hop questions by concrete type. For look-through /
+  effective ownership or ultimate beneficial owners, use the ontology model.
+
+tables:
+  # ---------------------------------------------------------------------------
+  # NODES — one row per real-world entity instance (the A-Box).
+  # ---------------------------------------------------------------------------
+  - name: kg_node
+    description: >-
+      Financial entity instances. NODE_TYPE is the concrete type; per-type
+      attributes live in the PROPS VARIANT and are surfaced as typed
+      dimensions/facts below (never as raw VARIANT).
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L1_PHYSICAL
+      table: KG_NODE
+    primary_key:
+      columns:
+        - NODE_ID
+    dimensions:
+      - name: node_id
+        expr: NODE_ID
+        data_type: TEXT
+        description: Stable unique identifier of this entity instance.
+        unique: true
+        synonyms:
+          - entity id
+          - node identifier
+          - company id
+          - person id
+      - name: node_type
+        expr: NODE_TYPE
+        data_type: TEXT
+        description: >-
+          Concrete entity type. One of CORPORATION, FUND, TRUST, BANK,
+          NATURAL_PERSON, EQUITY, BOND, DERIVATIVE, LOAN, TRANSACTION,
+          OWNERSHIP_CHANGE, DEFAULT_EVENT.
+        synonyms:
+          - entity type
+          - kind of party
+          - classification
+          - category
+          - type of company
+          - what kind of entity
+      - name: name
+        expr: NAME
+        data_type: TEXT
+        description: Human-readable name of the entity.
+        synonyms:
+          - entity name
+          - company name
+          - person name
+          - legal name
+          - who
+      - name: jurisdiction
+        expr: PROPS:jurisdiction::string
+        data_type: TEXT
+        description: Country / jurisdiction of incorporation or domicile (JSON payload key PROPS:jurisdiction).
+        synonyms:
+          - country
+          - domicile
+          - country of incorporation
+          - registered country
+          - home country
+      - name: lei
+        expr: PROPS:lei::string
+        data_type: TEXT
+        description: Legal Entity Identifier of a corporation or bank (synthetic; JSON payload key PROPS:lei).
+        synonyms:
+          - legal entity identifier
+          - lei code
+          - entity identifier
+      - name: nationality
+        expr: PROPS:nationality::string
+        data_type: TEXT
+        description: Nationality of a natural person (JSON payload key PROPS:nationality).
+        synonyms:
+          - citizenship
+          - nationality of person
+          - passport country
+      - name: ticker
+        expr: PROPS:ticker::string
+        data_type: TEXT
+        description: Ticker symbol of an equity instrument (JSON payload key PROPS:ticker).
+        synonyms:
+          - symbol
+          - stock symbol
+          - equity ticker
+      - name: currency
+        expr: PROPS:currency::string
+        data_type: TEXT
+        description: Currency of a loan or transaction (JSON payload key PROPS:currency).
+        synonyms:
+          - ccy
+          - denomination currency
+      - name: default_severity
+        expr: PROPS:severity::string
+        data_type: TEXT
+        description: Severity of a default event (TECHNICAL, PARTIAL, FULL; JSON payload key PROPS:severity).
+        synonyms:
+          - default type
+          - severity of default
+          - how severe
+    time_dimensions:
+      - name: incorporation_date
+        expr: PROPS:incorporation_date::date
+        data_type: DATE
+        description: Date a corporation or bank was incorporated (JSON payload key PROPS:incorporation_date).
+        synonyms:
+          - founding date
+          - date incorporated
+          - registration date
+      - name: establishment_date
+        expr: PROPS:establishment_date::date
+        data_type: DATE
+        description: Date a trust was established (JSON payload key PROPS:establishment_date).
+        synonyms:
+          - trust start date
+          - date established
+      - name: date_of_birth
+        expr: PROPS:dob::date
+        data_type: DATE
+        description: Date of birth of a natural person (JSON payload key PROPS:dob).
+        synonyms:
+          - dob
+          - birth date
+          - born
+      - name: bond_maturity_date
+        expr: PROPS:maturity_date::date
+        data_type: DATE
+        description: Maturity date of a bond (JSON payload key PROPS:maturity_date).
+        synonyms:
+          - maturity
+          - redemption date
+          - when the bond matures
+      - name: transaction_date
+        expr: PROPS:txn_date::date
+        data_type: DATE
+        description: Date of a transaction event (JSON payload key PROPS:txn_date).
+        synonyms:
+          - trade date
+          - deal date
+          - date of transaction
+      - name: default_event_date
+        expr: PROPS:event_date::date
+        data_type: DATE
+        description: Date a default event occurred (JSON payload key PROPS:event_date).
+        synonyms:
+          - date of default
+          - default date
+      - name: ingested_at
+        expr: TS_INGESTED
+        data_type: TIMESTAMP_NTZ
+        description: Load-lineage timestamp when this instance was ingested.
+        synonyms:
+          - load time
+          - ingestion time
+    # facts: row-level numeric attributes the agent aggregates per query.
+    facts:
+      - name: assets_under_management
+        expr: PROPS:aum::number
+        data_type: NUMBER
+        description: Assets under management of a fund (JSON payload key PROPS:aum).
+        synonyms:
+          - aum
+          - fund size
+          - managed assets
+      - name: derivative_notional
+        expr: PROPS:notional::number
+        data_type: NUMBER
+        description: Notional amount of a derivative contract (JSON payload key PROPS:notional).
+        synonyms:
+          - notional
+          - contract notional
+          - face amount
+      - name: bond_coupon_rate
+        expr: PROPS:coupon_rate::number
+        data_type: NUMBER
+        description: Annual coupon rate percentage of a bond (JSON payload key PROPS:coupon_rate).
+        synonyms:
+          - coupon
+          - interest rate
+          - coupon percentage
+      - name: loan_principal
+        expr: PROPS:principal::number
+        data_type: NUMBER
+        description: Principal amount of a loan (JSON payload key PROPS:principal).
+        synonyms:
+          - principal
+          - loan amount
+          - facility size
+      - name: transaction_amount
+        expr: PROPS:amount::number
+        data_type: NUMBER
+        description: Monetary amount of a transaction event (JSON payload key PROPS:amount).
+        synonyms:
+          - amount
+          - deal size
+          - transaction value
+    # metrics: aggregated measures — aggregation lives inside expr.
+    metrics:
+      - name: node_count
+        expr: COUNT(NODE_ID)
+        data_type: NUMBER
+        description: Count of entity instances.
+        synonyms:
+          - number of entities
+          - how many
+          - count of nodes
+
+  # ---------------------------------------------------------------------------
+  # EDGES — one row per directed relationship instance between two entities.
+  # ---------------------------------------------------------------------------
+  - name: kg_edge
+    description: >-
+      Directed relationship instances between entities: OWNS (carries ownership
+      percentage), CONTROLS, GUARANTOR_OF, COUNTERPARTY_TO, ISSUED_BY,
+      PARENT_OF. HAS_UBO is NOT present here — it is inferred (ontology model).
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L1_PHYSICAL
+      table: KG_EDGE
+    primary_key:
+      columns:
+        - EDGE_ID
+    dimensions:
+      - name: edge_id
+        expr: EDGE_ID
+        data_type: TEXT
+        description: Stable unique identifier of this relationship instance.
+        unique: true
+        synonyms:
+          - relationship id
+          - edge identifier
+      - name: source_id
+        expr: SRC_ID
+        data_type: TEXT
+        description: The "from" entity of the directed relationship (references KG_NODE.NODE_ID).
+        synonyms:
+          - from entity
+          - source entity
+          - owner id
+          - parent id
+          - subject
+      - name: target_id
+        expr: DST_ID
+        data_type: TEXT
+        description: The "to" entity of the directed relationship (references KG_NODE.NODE_ID).
+        synonyms:
+          - to entity
+          - target entity
+          - owned entity
+          - child id
+          - object
+      - name: edge_type
+        expr: EDGE_TYPE
+        data_type: TEXT
+        description: >-
+          Relationship type. One of OWNS, CONTROLS, GUARANTOR_OF,
+          COUNTERPARTY_TO, ISSUED_BY, PARENT_OF.
+        synonyms:
+          - relationship type
+          - kind of relationship
+          - link type
+          - how they are related
+    time_dimensions:
+      - name: effective_start
+        expr: EFFECTIVE_START
+        data_type: DATE
+        description: Date the relationship became valid (inclusive).
+        synonyms:
+          - start date
+          - valid from
+          - effective from
+          - since when
+      - name: effective_end
+        expr: EFFECTIVE_END
+        data_type: DATE
+        description: Date the relationship ceased to be valid (exclusive); NULL means still valid / current.
+        synonyms:
+          - end date
+          - valid until
+          - divested on
+          - ceased date
+          - expiry
+    facts:
+      - name: ownership_pct
+        expr: PROPS:pct::number
+        data_type: NUMBER
+        description: >-
+          Ownership percentage carried on an OWNS edge (JSON payload key
+          PROPS:pct). This is the DIRECT stake on a single edge, not the
+          look-through effective ownership (see the ontology model for that).
+        synonyms:
+          - ownership percentage
+          - stake
+          - holding
+          - shareholding
+          - percent owned
+          - direct stake
+    metrics:
+      - name: edge_count
+        expr: COUNT(EDGE_ID)
+        data_type: NUMBER
+        description: Count of relationship instances.
+        synonyms:
+          - number of relationships
+          - how many edges
+          - count of links
+
+  # ---------------------------------------------------------------------------
+  # ENRICHED EDGES — KG_EDGE joined to the relationship's semantic definition.
+  # Useful for "show relationships and what they mean" style questions.
+  # ---------------------------------------------------------------------------
+  - name: relationship_enriched
+    description: >-
+      Relationship instances enriched with their semantic definition (label,
+      domain/range classes, transitivity, inferred flag) from the ontology.
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L3_VIEWS
+      table: VW_ONT_RELATIONSHIP
+    primary_key:
+      columns:
+        - EDGE_ID
+    dimensions:
+      - name: edge_id
+        expr: EDGE_ID
+        data_type: TEXT
+        description: Relationship instance identifier.
+        unique: true
+        synonyms:
+          - relationship id
+      - name: source_id
+        expr: SRC_ID
+        data_type: TEXT
+        description: Source entity id.
+        synonyms:
+          - from entity
+      - name: target_id
+        expr: DST_ID
+        data_type: TEXT
+        description: Target entity id.
+        synonyms:
+          - to entity
+      - name: edge_type
+        expr: EDGE_TYPE
+        data_type: TEXT
+        description: Relationship type key.
+        synonyms:
+          - relationship type
+      - name: relation_label
+        expr: RELATION_LABEL
+        data_type: TEXT
+        description: Human-readable label of the relationship type (e.g. "Owns", "Guarantor Of").
+        synonyms:
+          - relationship name
+          - readable relationship
+      - name: is_transitive
+        expr: IS_TRANSITIVE
+        data_type: BOOLEAN
+        description: Whether this relationship composes along a chain (drives look-through).
+        synonyms:
+          - transitive
+          - chains
+          - multi-hop
+    metrics:
+      - name: enriched_edge_count
+        expr: COUNT(EDGE_ID)
+        data_type: NUMBER
+        description: Count of enriched relationship rows.
+        synonyms:
+          - number of relationships
+
+# relationships — spec-confirmed. Lets the agent resolve SRC_ID/DST_ID to names.
+relationships:
+  - name: edge_source_to_node
+    left_table: kg_edge
+    right_table: kg_node
+    relationship_columns:
+      - left_column: SRC_ID
+        right_column: NODE_ID
+    join_type: left_outer
+    relationship_type: many_to_one
+  - name: edge_target_to_node
+    left_table: kg_edge
+    right_table: kg_node
+    relationship_columns:
+      - left_column: DST_ID
+        right_column: NODE_ID
+    join_type: left_outer
+    relationship_type: many_to_one
+
+# verified_queries — spec-confirmed. Known-answer anchors from 03_data_manifest.md.
+verified_queries:
+  - name: direct_shareholders_of_corp_0003
+    question: Who are the direct shareholders of CORP_0003?
+    use_as_onboarding_question: true
+    verified_by: Phase-3 manifest (03_data_manifest.md)
+    expr: >-
+      SELECT SRC_ID AS owner_id, PROPS:pct::number AS ownership_pct
+      FROM ONTOLOGY_POC.L1_PHYSICAL.KG_EDGE
+      WHERE EDGE_TYPE = 'OWNS' AND DST_ID = 'CORP_0003'
+  - name: list_all_banks
+    question: List all banks.
+    verified_by: Phase-3 manifest (03_data_manifest.md)
+    expr: >-
+      SELECT NODE_ID, NAME
+      FROM ONTOLOGY_POC.L1_PHYSICAL.KG_NODE
+      WHERE NODE_TYPE = 'BANK'
+  - name: corporations_that_issued_bonds
+    question: Which entities issued bonds?
+    verified_by: Phase-3 manifest (03_data_manifest.md)
+    expr: >-
+      SELECT DISTINCT e.DST_ID AS issuer_id
+      FROM ONTOLOGY_POC.L1_PHYSICAL.KG_EDGE e
+      JOIN ONTOLOGY_POC.L1_PHYSICAL.KG_NODE n ON n.NODE_ID = e.SRC_ID
+      WHERE e.EDGE_TYPE = 'ISSUED_BY' AND n.NODE_TYPE = 'BOND'

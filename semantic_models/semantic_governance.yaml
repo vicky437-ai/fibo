@@ -1,0 +1,419 @@
+# =============================================================================
+# semantic_governance.yaml  —  Cortex Analyst semantic model 3 of 3
+# Project : Ontology on Snowflake POC (Financial Services)
+# Phase   : 5 — Semantic models (L4_SEMANTIC). Trial ssis_poc / DB ONTOLOGY_POC.
+#
+# WHY THIS MODEL: the ontology ITSELF as queryable data (the T-Box). Answers
+# introspection / governance questions in the same NL surface as the data — a
+# key differentiator of the ontology approach:
+#   "What entity types exist and how do they inherit?"
+#   "Which relationships are transitive?"  "Which classes are abstract?"
+#   "What access rules exist?"  "What inference rules are active?"
+# Routing intent: metadata / schema / governance / 'what does the model itself
+# look like' questions -> THIS model. (Data about entities -> the other two.)
+#
+# Cortex Analyst semantic model spec:
+#   https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst/semantic-model-spec
+# Spec-conformance (verified against the fetched spec):
+#   - Counts are `metrics:` with the aggregation IN expr; there is NO
+#     `measures:`/`default_aggregation:` block.
+#   - `verified_queries:` is a spec-confirmed key.
+#   - No VARIANT/OBJECT/ARRAY data types; PARAMS is accessed as a cast scalar.
+# Every base_table/expr references a REAL L2_METADATA object+column from
+# 02_ontology_metadata.sql.
+# =============================================================================
+name: ontology_governance
+description: >-
+  The ontology metadata (T-Box) exposed as queryable data: the class hierarchy
+  and which classes are abstract, relationship-type definitions with their
+  domain/range and transitivity/inference flags, declared attributes, governance
+  access descriptors, and declarative inference rules. Use to introspect the
+  model itself — its structure, inheritance, and governance.
+
+tables:
+  # ---------------------------------------------------------------------------
+  # ONT_CLASS — the class hierarchy.
+  # ---------------------------------------------------------------------------
+  - name: ontology_class
+    description: >-
+      Class hierarchy of the ontology. Concrete classes map to real entity
+      types; abstract classes organize and inherit. PARENT_KEY is the logical
+      superclass.
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L2_METADATA
+      table: ONT_CLASS
+    primary_key:
+      columns:
+        - CLASS_KEY
+    dimensions:
+      - name: class_key
+        expr: CLASS_KEY
+        data_type: TEXT
+        description: Class identifier (concrete classes equal an entity NODE_TYPE).
+        unique: true
+        synonyms:
+          - class
+          - entity type
+          - class name
+      - name: label
+        expr: LABEL
+        data_type: TEXT
+        description: Human-readable class label.
+        synonyms:
+          - class label
+          - readable name
+      - name: parent_key
+        expr: PARENT_KEY
+        data_type: TEXT
+        description: The superclass this class inherits from (NULL only for the root THING).
+        synonyms:
+          - parent class
+          - superclass
+          - inherits from
+          - is a kind of
+      - name: is_abstract
+        expr: IS_ABSTRACT
+        data_type: BOOLEAN
+        description: Whether the class is abstract (organizes/inherits, no direct instances) versus concrete.
+        synonyms:
+          - abstract
+          - conceptual
+          - non-instantiable
+          - is it abstract
+      - name: definition
+        expr: DEFINITION
+        data_type: TEXT
+        description: Business meaning of the class.
+        synonyms:
+          - meaning
+          - description
+          - what it means
+      - name: fibo_ref
+        expr: FIBO_REF
+        data_type: TEXT
+        description: Informational FIBO concept alignment label (not a resolvable IRI).
+        synonyms:
+          - fibo alignment
+          - standard reference
+          - fibo concept
+    metrics:
+      - name: class_count
+        expr: COUNT(CLASS_KEY)
+        data_type: NUMBER
+        description: Count of ontology classes.
+        synonyms:
+          - number of classes
+          - how many types
+          - count of classes
+
+  # ---------------------------------------------------------------------------
+  # ONT_RELATION_DEF — relationship-type definitions with domain/range + flags.
+  # ---------------------------------------------------------------------------
+  - name: ontology_relation
+    description: >-
+      Relationship-type definitions: domain (source class) and range (target
+      class), whether the relation is transitive (composes along a chain) and
+      whether it is inferred (derived, never raw-loaded, e.g. HAS_UBO).
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L2_METADATA
+      table: ONT_RELATION_DEF
+    primary_key:
+      columns:
+        - RELATION_KEY
+    dimensions:
+      - name: relation_key
+        expr: RELATION_KEY
+        data_type: TEXT
+        description: Relationship type identifier (equals an edge type).
+        unique: true
+        synonyms:
+          - relationship
+          - relation
+          - edge type
+      - name: label
+        expr: LABEL
+        data_type: TEXT
+        description: Human-readable relationship label.
+        synonyms:
+          - relationship name
+          - readable relationship
+      - name: source_class_key
+        expr: SRC_CLASS_KEY
+        data_type: TEXT
+        description: Domain — the class the source of the relationship must be.
+        synonyms:
+          - domain
+          - from class
+          - source class
+      - name: target_class_key
+        expr: DST_CLASS_KEY
+        data_type: TEXT
+        description: Range — the class the target of the relationship must be.
+        synonyms:
+          - range
+          - to class
+          - target class
+      - name: is_transitive
+        expr: IS_TRANSITIVE
+        data_type: BOOLEAN
+        description: Whether the relationship composes along a path (multi-hop).
+        synonyms:
+          - transitive
+          - chained
+          - multi-hop
+          - composes
+          - does it chain
+      - name: is_inferred
+        expr: IS_INFERRED
+        data_type: BOOLEAN
+        description: Whether the relationship is derived by inference rather than raw-loaded.
+        synonyms:
+          - inferred
+          - derived
+          - computed
+          - not raw loaded
+      - name: inverse_of
+        expr: INVERSE_OF
+        data_type: TEXT
+        description: The inverse relationship, where one exists (e.g. COUNTERPARTY_TO is its own inverse).
+        synonyms:
+          - inverse
+          - reverse relationship
+          - opposite of
+      - name: definition
+        expr: DEFINITION
+        data_type: TEXT
+        description: Business meaning of the relationship and its domain/range rationale.
+        synonyms:
+          - meaning
+          - description
+    metrics:
+      - name: relation_count
+        expr: COUNT(RELATION_KEY)
+        data_type: NUMBER
+        description: Count of relationship definitions.
+        synonyms:
+          - number of relationships
+          - how many relations
+
+  # ---------------------------------------------------------------------------
+  # ONT_PROPERTY — declared attributes per class/relation.
+  # ---------------------------------------------------------------------------
+  - name: ontology_property
+    description: >-
+      Declared attributes (JSON payload keys) expected on each class or
+      relation, with data type and whether required.
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L2_METADATA
+      table: ONT_PROPERTY
+    dimensions:
+      - name: owner_kind
+        expr: OWNER_KIND
+        data_type: TEXT
+        description: Whether the attribute belongs to a CLASS or a RELATION.
+        synonyms:
+          - owner kind
+          - class or relation
+      - name: owner_key
+        expr: OWNER_KEY
+        data_type: TEXT
+        description: The class or relation the attribute belongs to.
+        synonyms:
+          - owning class
+          - owning relation
+          - belongs to
+      - name: property_key
+        expr: PROPERTY_KEY
+        data_type: TEXT
+        description: JSON payload attribute name (e.g. jurisdiction, pct).
+        synonyms:
+          - attribute
+          - property
+          - field
+          - json key
+      - name: data_type_declared
+        expr: DATA_TYPE
+        data_type: TEXT
+        description: Logical type of the attribute value (STRING, NUMBER, DATE, BOOLEAN).
+        synonyms:
+          - attribute type
+          - value type
+      - name: is_required
+        expr: IS_REQUIRED
+        data_type: BOOLEAN
+        description: Whether the attribute is required (e.g. OWNS.pct is required and load-bearing).
+        synonyms:
+          - required
+          - mandatory
+          - must be present
+    metrics:
+      - name: property_count
+        expr: COUNT(PROPERTY_KEY)
+        data_type: NUMBER
+        description: Count of declared attributes.
+        synonyms:
+          - number of attributes
+          - how many properties
+
+  # ---------------------------------------------------------------------------
+  # ONT_PERMISSION — governance access descriptors (descriptive, not enforcement).
+  # ---------------------------------------------------------------------------
+  - name: ontology_permission
+    description: >-
+      Descriptive governance intents: which demo role has which access level to
+      which class. Descriptive only — real enforcement is Snowflake RBAC.
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L2_METADATA
+      table: ONT_PERMISSION
+    primary_key:
+      columns:
+        - PERMISSION_ID
+    dimensions:
+      - name: permission_id
+        expr: PERMISSION_ID
+        data_type: TEXT
+        description: Identifier of the governance descriptor.
+        unique: true
+        synonyms:
+          - permission id
+      - name: role_name
+        expr: ROLE_NAME
+        data_type: TEXT
+        description: The role the descriptor concerns (e.g. RISK_ANALYST, COMPLIANCE).
+        synonyms:
+          - role
+          - user role
+          - who
+      - name: class_key
+        expr: CLASS_KEY
+        data_type: TEXT
+        description: The class the access rule applies to.
+        synonyms:
+          - class
+          - entity type
+          - applies to
+      - name: access_level
+        expr: ACCESS_LEVEL
+        data_type: TEXT
+        description: Intended access level (READ, WRITE, NONE).
+        synonyms:
+          - access
+          - permission level
+          - can they read or write
+      - name: definition
+        expr: DEFINITION
+        data_type: TEXT
+        description: Why the governance intent exists.
+        synonyms:
+          - reason
+          - description
+    metrics:
+      - name: permission_count
+        expr: COUNT(PERMISSION_ID)
+        data_type: NUMBER
+        description: Count of governance descriptors.
+        synonyms:
+          - number of rules
+          - how many permissions
+
+  # ---------------------------------------------------------------------------
+  # ONT_RULE — declarative inference/business rules.
+  # ---------------------------------------------------------------------------
+  - name: ontology_rule
+    description: >-
+      Declarative inference rules the derivation layer reads: transitive
+      ownership, UBO threshold (25%), cycle detection, inverse. Definitions
+      only — execution lives in Phase-4 procedures.
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L2_METADATA
+      table: ONT_RULE
+    primary_key:
+      columns:
+        - RULE_ID
+    dimensions:
+      - name: rule_id
+        expr: RULE_ID
+        data_type: TEXT
+        description: Identifier of the rule.
+        unique: true
+        synonyms:
+          - rule id
+      - name: rule_type
+        expr: RULE_TYPE
+        data_type: TEXT
+        description: Rule category (TRANSITIVE_OWNERSHIP, UBO_THRESHOLD, CYCLE_DETECTION, INVERSE).
+        synonyms:
+          - rule category
+          - kind of rule
+          - type of rule
+      - name: relation_key
+        expr: RELATION_KEY
+        data_type: TEXT
+        description: The relationship the rule acts on.
+        synonyms:
+          - relationship
+          - acts on
+      - name: is_active
+        expr: IS_ACTIVE
+        data_type: BOOLEAN
+        description: Whether the rule is active for inference.
+        synonyms:
+          - active
+          - enabled
+          - turned on
+      - name: ubo_threshold_pct
+        expr: PARAMS:threshold_pct::number
+        data_type: NUMBER
+        description: For the UBO rule, the ownership threshold percentage (25) from the rule parameters.
+        synonyms:
+          - threshold
+          - ubo threshold
+          - beneficial ownership threshold
+          - regulatory percentage
+      - name: definition
+        expr: DEFINITION
+        data_type: TEXT
+        description: What the rule does and what it produces.
+        synonyms:
+          - meaning
+          - description
+    metrics:
+      - name: rule_count
+        expr: COUNT(RULE_ID)
+        data_type: NUMBER
+        description: Count of inference rules.
+        synonyms:
+          - number of rules
+          - how many rules
+
+# verified_queries — spec-confirmed. Anchors reference real L2_METADATA rows
+# from 02_ontology_metadata.sql.
+verified_queries:
+  - name: which_classes_are_abstract
+    question: Which classes are abstract?
+    use_as_onboarding_question: true
+    verified_by: 02_ontology_metadata.sql seed (THING, PARTY, LEGAL_ENTITY, FINANCIAL_INSTRUMENT, EVENT)
+    expr: >-
+      SELECT CLASS_KEY, LABEL
+      FROM ONTOLOGY_POC.L2_METADATA.ONT_CLASS
+      WHERE IS_ABSTRACT = TRUE
+      ORDER BY SORT_ORDER
+  - name: which_relationships_are_transitive
+    question: Which relationships are transitive?
+    verified_by: 02_ontology_metadata.sql seed (OWNS, CONTROLS, PARENT_OF)
+    expr: >-
+      SELECT RELATION_KEY, LABEL
+      FROM ONTOLOGY_POC.L2_METADATA.ONT_RELATION_DEF
+      WHERE IS_TRANSITIVE = TRUE
+  - name: ubo_threshold_value
+    question: What is the ultimate beneficial owner threshold?
+    verified_by: 02_ontology_metadata.sql seed (RULE_UBO_THRESHOLD -> 25)
+    expr: >-
+      SELECT PARAMS:threshold_pct::number AS ubo_threshold_pct
+      FROM ONTOLOGY_POC.L2_METADATA.ONT_RULE
+      WHERE RULE_ID = 'RULE_UBO_THRESHOLD' AND IS_ACTIVE = TRUE

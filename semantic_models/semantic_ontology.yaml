@@ -1,0 +1,336 @@
+# =============================================================================
+# semantic_ontology.yaml  —  Cortex Analyst semantic model 2 of 3  (THE STAR)
+# Project : Ontology on Snowflake POC (Financial Services)
+# Phase   : 5 — Semantic models (L4_SEMANTIC). Trial ssis_poc / DB ONTOLOGY_POC.
+#
+# WHY THIS MODEL: the signature ontology model — polymorphic party reasoning +
+# multiplicative EFFECTIVE ownership (Σ over all paths) + ultimate beneficial
+# owner (HAS_UBO, >= 25%). This is what a star schema cannot answer:
+#   "Who ultimately controls CORP_0003?"
+#   "Who are the beneficial owners (>= 25%) of CORP_0003?"
+#   "What is PERSON_0012's effective ownership of CORP_0029?"
+# Routing intent: look-through / effective / ultimate / beneficial questions
+# -> THIS model. (Direct/concrete -> semantic_kg.yaml; ontology introspection
+#  -> semantic_governance.yaml.)
+#
+# Cortex Analyst semantic model spec:
+#   https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst/semantic-model-spec
+# Spec-conformance (verified against the fetched spec):
+#   - Numeric columns are `facts:` (row-level) or `metrics:` (aggregation IN expr);
+#     there is NO `measures:`/`default_aggregation:` block.
+#   - `relationships:`, `verified_queries:`, `filters:` are spec-confirmed keys.
+#   - No VARIANT/OBJECT/ARRAY data types; PROPS is only accessed as cast scalars.
+# Every base_table/expr references a REAL object+column from
+# 04_generated_views.sql and 05_effective_ownership.sql.
+# =============================================================================
+name: ontology_effective_ownership
+description: >-
+  Polymorphic ownership and control model. Spans ALL party subtypes
+  (corporation, fund, trust, bank, natural person) through one logical PARTY,
+  and exposes look-through EFFECTIVE ownership (product of stakes along a path,
+  summed across all paths) and inferred ultimate beneficial owners at or above
+  the 25% regulatory threshold. Use for ultimate/effective/beneficial-owner
+  questions; for single direct stakes use the knowledge-graph model.
+
+tables:
+  # ---------------------------------------------------------------------------
+  # PARTY — the polymorphic superclass (the whole point of the ontology layer).
+  # One logical entity spanning every concrete party subtype.
+  # ---------------------------------------------------------------------------
+  - name: party
+    description: >-
+      All parties regardless of concrete subtype — corporations, funds, trusts,
+      banks and natural persons — unified through the PARTY abstraction so a
+      single question can range over owners of any kind.
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L3_VIEWS
+      table: VW_ONT_PARTY
+    primary_key:
+      columns:
+        - NODE_ID
+    dimensions:
+      - name: node_id
+        expr: NODE_ID
+        data_type: TEXT
+        description: Unique identifier of the party.
+        unique: true
+        synonyms:
+          - party id
+          - owner id
+          - entity id
+          - person or company id
+      - name: node_type
+        expr: NODE_TYPE
+        data_type: TEXT
+        description: >-
+          Concrete subtype of the party (CORPORATION, FUND, TRUST, BANK,
+          NATURAL_PERSON) — the polymorphic detail under the PARTY abstraction.
+        synonyms:
+          - party type
+          - kind of owner
+          - subtype
+          - is it a person or a company
+      - name: name
+        expr: NAME
+        data_type: TEXT
+        description: Human-readable name of the party.
+        synonyms:
+          - party name
+          - owner name
+          - shareholder name
+          - who
+      - name: class_key
+        expr: CLASS_KEY
+        data_type: TEXT
+        description: The ontology abstract class this row is exposed under (always PARTY here).
+        synonyms:
+          - ontology class
+          - abstract class
+          - superclass
+      - name: nationality
+        expr: PROPS:nationality::string
+        data_type: TEXT
+        description: Nationality, for parties that are natural persons (JSON payload key PROPS:nationality).
+        synonyms:
+          - citizenship
+          - person nationality
+      - name: jurisdiction
+        expr: PROPS:jurisdiction::string
+        data_type: TEXT
+        description: Jurisdiction, for parties that are legal entities (JSON payload key PROPS:jurisdiction).
+        synonyms:
+          - country
+          - domicile
+    metrics:
+      - name: party_count
+        expr: COUNT(NODE_ID)
+        data_type: NUMBER
+        description: Count of parties (of any subtype).
+        synonyms:
+          - number of parties
+          - how many owners
+          - count of shareholders
+
+  # ---------------------------------------------------------------------------
+  # OWNERSHIP_CLOSURE — the load-bearing effective-ownership table.
+  # EFFECTIVE_PCT = Σ over all simple paths of (Π of pct/100) × 100.
+  # ---------------------------------------------------------------------------
+  - name: ownership_closure
+    description: >-
+      Look-through effective ownership between an owner and a target, computed
+      as the sum over all ownership paths of the product of stakes along each
+      path. Diamonds add across paths (two 20% paths = 40%). PARENT_OF is
+      excluded — this is percentage ownership only.
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L3_VIEWS
+      table: OWNERSHIP_CLOSURE
+    primary_key:
+      columns:
+        - OWNER_ID
+        - TARGET_ID
+    dimensions:
+      - name: owner_id
+        expr: OWNER_ID
+        data_type: TEXT
+        description: The ultimate/indirect owner party id (references a party NODE_ID).
+        synonyms:
+          - owner
+          - ultimate owner
+          - beneficial owner id
+          - who owns
+      - name: target_id
+        expr: TARGET_ID
+        data_type: TEXT
+        description: The owned target entity id (references a party NODE_ID).
+        synonyms:
+          - owned entity
+          - target company
+          - subject company
+          - what is owned
+    # facts: row-level numeric values the agent aggregates/filters per query.
+    facts:
+      - name: effective_pct
+        expr: EFFECTIVE_PCT
+        data_type: NUMBER
+        description: >-
+          Effective (look-through) ownership percentage summed across all
+          ownership paths from owner to target. This is the beneficial /
+          ultimate stake, distinct from a single direct edge percentage.
+        synonyms:
+          - effective ownership
+          - ultimate stake
+          - look-through ownership
+          - beneficial percentage
+          - total ownership
+          - real ownership
+          - indirect ownership
+      - name: path_count
+        expr: PATH_COUNT
+        data_type: NUMBER
+        description: Number of distinct ownership paths contributing to the effective percentage (>1 indicates a diamond).
+        synonyms:
+          - number of paths
+          - how many routes
+          - path count
+      - name: max_depth_reached
+        expr: MAX_DEPTH_REACHED
+        data_type: NUMBER
+        description: Longest ownership chain length contributing to this pair.
+        synonyms:
+          - chain length
+          - number of tiers
+          - how many hops
+    time_dimensions:
+      - name: computed_at
+        expr: COMPUTED_AT
+        data_type: TIMESTAMP_NTZ
+        description: When the closure was last computed.
+        synonyms:
+          - computed time
+          - as of computation
+
+  # ---------------------------------------------------------------------------
+  # INFERRED_EDGE — the derived HAS_UBO relationship (>= 25% threshold).
+  # Direction: SRC_ID = the legal entity that HAS the UBO;
+  #            DST_ID = the natural person who IS the UBO.
+  # ---------------------------------------------------------------------------
+  - name: ultimate_beneficial_owner
+    description: >-
+      Inferred ultimate-beneficial-owner links: for each legal entity, the
+      natural persons whose effective ownership reaches the 25% regulatory
+      threshold. SRC_ID is the entity; DST_ID is the beneficial owner person.
+    base_table:
+      database: ONTOLOGY_POC
+      schema: L3_VIEWS
+      table: INFERRED_EDGE
+    primary_key:
+      columns:
+        - EDGE_ID
+    dimensions:
+      - name: edge_id
+        expr: EDGE_ID
+        data_type: TEXT
+        description: Identifier of the inferred UBO link.
+        unique: true
+        synonyms:
+          - ubo link id
+      - name: entity_id
+        expr: SRC_ID
+        data_type: TEXT
+        description: The legal entity that has the ultimate beneficial owner (references a party NODE_ID).
+        synonyms:
+          - owned entity
+          - company
+          - target entity
+          - which company
+      - name: ubo_person_id
+        expr: DST_ID
+        data_type: TEXT
+        description: The natural person who is the ultimate beneficial owner (references a party NODE_ID).
+        synonyms:
+          - ultimate beneficial owner
+          - ubo
+          - beneficial owner
+          - controlling person
+          - who ultimately owns
+      - name: edge_type
+        expr: EDGE_TYPE
+        data_type: TEXT
+        description: Always HAS_UBO for this table.
+        synonyms:
+          - relationship type
+      - name: provenance
+        expr: PROVENANCE
+        data_type: TEXT
+        description: How the UBO link was derived (inference provenance).
+        synonyms:
+          - derivation
+          - how inferred
+          - source of inference
+    facts:
+      - name: ubo_effective_pct
+        expr: EFFECTIVE_PCT
+        data_type: NUMBER
+        description: Effective ownership percentage of the beneficial owner (>= 25%).
+        synonyms:
+          - ubo ownership
+          - beneficial ownership percentage
+          - ultimate stake
+          - controlling percentage
+    metrics:
+      - name: ubo_count
+        expr: COUNT(EDGE_ID)
+        data_type: NUMBER
+        description: Count of inferred ultimate-beneficial-owner links.
+        synonyms:
+          - number of ubos
+          - how many beneficial owners
+    # filters — spec-confirmed.
+    filters:
+      - name: only_has_ubo
+        expr: EDGE_TYPE = 'HAS_UBO'
+        description: Restrict to inferred ultimate-beneficial-owner links.
+
+# relationships — spec-confirmed. Resolve owner/target/UBO ids to party names.
+relationships:
+  - name: closure_owner_to_party
+    left_table: ownership_closure
+    right_table: party
+    relationship_columns:
+      - left_column: OWNER_ID
+        right_column: NODE_ID
+    join_type: left_outer
+    relationship_type: many_to_one
+  - name: closure_target_to_party
+    left_table: ownership_closure
+    right_table: party
+    relationship_columns:
+      - left_column: TARGET_ID
+        right_column: NODE_ID
+    join_type: left_outer
+    relationship_type: many_to_one
+  - name: ubo_person_to_party
+    left_table: ultimate_beneficial_owner
+    right_table: party
+    relationship_columns:
+      - left_column: DST_ID
+        right_column: NODE_ID
+    join_type: left_outer
+    relationship_type: many_to_one
+  - name: ubo_entity_to_party
+    left_table: ultimate_beneficial_owner
+    right_table: party
+    relationship_columns:
+      - left_column: SRC_ID
+        right_column: NODE_ID
+    join_type: left_outer
+    relationship_type: many_to_one
+
+# verified_queries — spec-confirmed. Hand-verified truth from CLAUDE.md /
+# 03_data_manifest.md — these double as demo-accuracy anchors.
+verified_queries:
+  - name: effective_ownership_person_0012_corp_0029
+    question: What is PERSON_0012's effective ownership of CORP_0029?
+    use_as_onboarding_question: true
+    verified_by: Hand-verified ground truth (29.0%; diamond 14%+15%, each path < 25%, sum >= 25%)
+    expr: >-
+      SELECT EFFECTIVE_PCT
+      FROM ONTOLOGY_POC.L3_VIEWS.OWNERSHIP_CLOSURE
+      WHERE OWNER_ID = 'PERSON_0012' AND TARGET_ID = 'CORP_0029'
+  - name: beneficial_owners_of_corp_0003
+    question: Who are the beneficial owners (25% or more) of CORP_0003?
+    verified_by: Hand-verified ground truth (includes PERSON_0001 at 32.4%)
+    expr: >-
+      SELECT DST_ID AS ubo_person_id, EFFECTIVE_PCT
+      FROM ONTOLOGY_POC.L3_VIEWS.INFERRED_EDGE
+      WHERE EDGE_TYPE = 'HAS_UBO' AND SRC_ID = 'CORP_0003'
+      ORDER BY EFFECTIVE_PCT DESC
+  - name: effective_ownership_person_0010_corp_0023
+    question: What is PERSON_0010's effective ownership of CORP_0023?
+    verified_by: Hand-verified ground truth (40.0%; diamond, two 20% paths add)
+    expr: >-
+      SELECT EFFECTIVE_PCT
+      FROM ONTOLOGY_POC.L3_VIEWS.OWNERSHIP_CLOSURE
+      WHERE OWNER_ID = 'PERSON_0010' AND TARGET_ID = 'CORP_0023'

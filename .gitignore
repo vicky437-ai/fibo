@@ -1,0 +1,28 @@
+# --- Snowflake / credentials (NEVER commit) ---
+connections.toml
+**/connections.toml
+*.env
+.env
+snowflake.env
+config.toml
+*credentials*
+*secret*
+
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+.python-version
+
+# --- Local project config that may hold paths/context ---
+CLAUDE.md
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
