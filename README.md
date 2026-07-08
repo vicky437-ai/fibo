@@ -29,6 +29,12 @@ sum-over-paths traversal of the ownership graph.
 
 ---
 
+## Architecture at a glance
+
+![Five-layer ontology-on-Snowflake architecture](docs/architecture.svg)
+
+---
+
 ## Why this matters
 
 Enterprises reason in terms of *people, companies, funds, ownership, and control*, but warehouses store

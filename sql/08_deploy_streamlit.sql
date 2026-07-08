@@ -32,7 +32,7 @@ CREATE STAGE IF NOT EXISTS ONTOLOGY_POC.APP.STREAMLIT_STAGE
 /* ----------------------------------------------------------------------------
    8.2  Upload the app file to the stage.
    Option A — SnowSQL / CLI PUT (from the machine holding the file):
-     PUT file:///Users/squadron/Projects/FIBO/streamlit_ownership_app.py
+     PUT file:///path/to/fibo/streamlit_ownership_app.py
        @ONTOLOGY_POC.APP.STREAMLIT_STAGE
        AUTO_COMPRESS=FALSE OVERWRITE=TRUE;
    Option B — Snowsight: Data » Databases » ONTOLOGY_POC » APP » Stages »

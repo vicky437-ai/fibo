@@ -46,11 +46,11 @@ generated the YAML — everything below runs via **CoCo / Snowsight**.
    - **SnowSQL / CLI `PUT`** from the machine that has the files:
 
      ```sql
-     PUT file:///Users/squadron/Projects/FIBO/semantic_kg.yaml
+     PUT file:///path/to/fibo/semantic_kg.yaml
        @ONTOLOGY_POC.L4_SEMANTIC.SEMANTIC_MODELS AUTO_COMPRESS=FALSE OVERWRITE=TRUE;
-     PUT file:///Users/squadron/Projects/FIBO/semantic_ontology.yaml
+     PUT file:///path/to/fibo/semantic_ontology.yaml
        @ONTOLOGY_POC.L4_SEMANTIC.SEMANTIC_MODELS AUTO_COMPRESS=FALSE OVERWRITE=TRUE;
-     PUT file:///Users/squadron/Projects/FIBO/semantic_governance.yaml
+     PUT file:///path/to/fibo/semantic_governance.yaml
        @ONTOLOGY_POC.L4_SEMANTIC.SEMANTIC_MODELS AUTO_COMPRESS=FALSE OVERWRITE=TRUE;
      ```
      (`AUTO_COMPRESS=FALSE` keeps them readable/selectable as `.yaml`.)
