@@ -1,24 +1,16 @@
 <!--
-=======================================================================
- DEMO DECK — Ontology & Knowledge Graph, Native on Snowflake
- Format: one slide per "---" section. Body text is terse (architect
- audience reads fast); the depth is in the "Speaker notes" under each
- slide. Convert to PowerPoint/Google Slides; do not present the raw MD.
- Slot: 15–20 min, ~60% live demo. Tone: vendor-neutral, no hard sell.
+Deck: Ontology & Knowledge Graph, Native on Snowflake.
+One slide per "---" section; presenter notes are under each slide.
 
- DECK THEME (recommended palette — coordinated with docs/architecture.svg
- and docs/data_flow.svg so slides + diagrams read as one system):
-   Ink / headings ........ #14243A  (deep navy)
-   Primary accent ........ #185FA5  (Snowflake blue)  — layer/flow accents
-   Secondary accent ...... #0F6E56  (teal-green)      — "verified / UBO"
-   Compute accent ........ #534AB7  (indigo)          — recursion/closure
-   Highlight ............. #B4791A / #854F0B (amber)  — the worked numbers
-   Body text ............. #2C2C2A ; muted #5F5E5A
-   Slide background ...... #FFFFFF ; panel #F4F7FB
-   Tints (callouts) ...... #E6F1FB (blue) · #E1F5EE (green) · #EEEDFE (indigo)
- Type: one sans-serif family (e.g. Inter / Arial / Helvetica). Headings
-   semibold #14243A; numbers in amber for emphasis. No emojis. No logos.
-=======================================================================
+Palette (coordinated with docs/architecture.svg and docs/data_flow.svg):
+  Ink / headings ...... #14243A
+  Primary accent ...... #185FA5  (Snowflake blue)
+  Secondary accent .... #0F6E56  (teal-green — verified / UBO)
+  Compute accent ...... #534AB7  (indigo — recursion / closure)
+  Highlight ........... #B4791A  (amber — the worked numbers)
+  Body ................ #2C2C2A ; muted #5F5E5A
+  Background .......... #FFFFFF ; panel #F4F7FB
+Type: one sans-serif family (Inter / Arial / Helvetica).
 -->
 
 # Slide 1 — Title
@@ -26,15 +18,6 @@
 ## Ontology & Knowledge Graph, Native on Snowflake
 
 **Beneficial ownership as the worked example.**
-
-No separate graph database. All GA Snowflake.
-
-> **Speaker notes (~30s):** "I'm going to show an ontology and knowledge graph running natively inside
-> Snowflake — no external graph engine, no separate compute. The problem I'll use is beneficial
-> ownership: working out who ultimately owns and controls a company through layers of intermediaries.
-> It's a good stress test because it needs graph traversal that a normal warehouse can't express in plain
-> joins. Most of this session is live; the slides are just the spine." Set expectation: ~60% demo.
-> Do not name customers or products beyond Snowflake features.
 
 ---
 
@@ -53,7 +36,7 @@ No separate graph database. All GA Snowflake.
 > chain (a 60% of a 60% of a 90% is 32.4%, three tiers down) and, when someone reaches a company by more
 > than one route, sum across those routes. A dimensional model can store the edges but can't express
 > multiply-down-and-sum-across without recursion and path bookkeeping. That's the gap an ontology + graph
-> closes." This audience gets it fast — keep it to ~60 seconds.
+> closes."
 
 ---
 
@@ -106,9 +89,9 @@ Facts stored once (L1) → meaning as metadata (L2) → abstraction generated (L
 Three questions, three routes.
 
 > **Speaker notes — click path:** Snowsight → **AI & ML → Agents → `FIBO_OWNERSHIP_AGENT` → Open in
-> playground**. (This is the verified surface — do NOT use the Streamlit chat tab for the agent.)
+> playground**. (I demo the agent here, in the playground — not the Streamlit chat tab.)
 >
-> Run these verbatim; expected answers below so you're never surprised:
+> Run these verbatim; expected answers below:
 >
 > 1. **"Who are the beneficial owners of CORP_0003?"**
 >    → **Robert Costa, 32.4%.** Routes to the **ontology** view (`AnalystOntology` / `SEMANTIC_VIEW_ONTOLOGY`).
@@ -193,7 +176,7 @@ Reference: **`docs/data_flow.svg`**
 > explorer. Roadmap items are GraphRAG on Cortex Search and graph algorithms on container services — not
 > built. And scale: this is synthetic demo data, 750 entities. The closure is path-enumerating, so at
 > production volume performance is a real design question we'd test — I'm not going to claim a number I
-> don't have." Deliver this plainly; it is a credibility slide, not a disclaimer.
+> don't have."
 
 ---
 
@@ -213,32 +196,4 @@ Reference: **`docs/data_flow.svg`**
 > relationships are the hard part — entity resolution, dependency and impact analysis, account and org
 > structures, fraud rings, supply-chain exposure. A sensible next step is to point it at your own data at
 > real scale, measure the closure's performance there, and decide which roadmap pieces earn their place.
-> Happy to go deeper on any layer." Close vendor-neutral; no ask beyond a technical next step.
-
----
-
-# Self-Review
-
-Checked against the prompt, `docs/TECHNICAL_DESIGN.md`, and the repo.
-
-1. **≤10 slides, demo-heavy, no filler** — ✅ 9 content slides; two are live demo (Slides 5–6), and the
-   design signals ~60% live time. No generic "why data matters" opener.
-2. **Every demo question/entity has its verified expected answer in speaker notes** — ✅ Slide 5: CORP_0003
-   → Robert Costa 32.4%; CORP_0029 direct → CORP_0027 (Northgate Enterprises Ltd 27) + CORP_0028
-   (Pinnacle Ventures Ltd 28); PERSON_0012 → 29% via 2 paths. Slide 6: CORP_0029 columns and CORP_0003 →
-   Robert Costa 32.4%. Names verified by running the deterministic generator (seed 42).
-3. **Agent demo = CoWork/Snowsight playground; Streamlit = Explorer tab only** — ✅ Slide 5 click-path is
-   the agent playground and explicitly says NOT to use the Streamlit chat tab; Slide 6 is the deterministic
-   Ownership Explorer. No in-app agent chat is demonstrated. Slide 8 restates this limitation.
-4. **Honest-scope slide present and plain** — ✅ Slide 8: verified vs. roadmap vs. scale, O(paths) caveat,
-   no benchmarks, in-app agent-chat limitation.
-5. **All numbers/objects match the repo and the design doc** — ✅ 32.4%, 29% (PATH_COUNT 2), ~65 UBOs,
-   depth-6 0.0082%, 750/521, threshold 25 from `ONT_RULE`, `EFFECTIVE_PCT = ROUND(SUM(PATH_FRACTION)*100,4)`,
-   `ARRAY_CONTAINS`/`DEPTH < 20`, `FN_OWNERSHIP_CLOSURE_AS_OF(::DATE)`, and every object name cross-checked
-   against `00`–`08` and the technical design document.
-6. **Vendor-neutral; no customer/company names; no marketing adjectives; no emojis** — ✅ Only Snowflake
-   feature names; FS domain used as the example; plain, precise wording throughout.
-
-**Verdict: PASS** — 9 lean slides, demo-built around only verified surfaces (agent in the playground,
-Streamlit Explorer for the visual breakdown), every demo answer pre-stated and verified, honest-scope
-slide intact. No demo slide shows an unverified surface.
+> Happy to go deeper on any layer."

@@ -1,6 +1,8 @@
 # Technical Design Document
 ## Ontology on Snowflake — Beneficial Ownership & Counterparty Risk
 
+---
+
 ## 1. Executive Summary
 
 This system implements an **ontology and knowledge graph natively on Snowflake** — no external graph
@@ -56,20 +58,19 @@ requires recursion and path bookkeeping that the dimensional model does not nati
 
 **The regulatory threshold.** Ownership-transparency regimes commonly use a **25% beneficial-ownership
 threshold** to define a reportable beneficial owner. The system stores this threshold as configurable
-metadata (see [§5](#5-the-ownership-engine-the-core)) rather than hard-coding it.
-
-> `[VERIFY WITH AUTHOR]` — Before citing a *specific* statute or standard in customer-facing use (e.g.
-> US Corporate Transparency Act, EU AML Directives, FATF Recommendations 24/25), confirm the exact
-> citation and applicable threshold with the author. This document deliberately states only the general
-> "25% threshold common across AML/KYC regimes," which the code implements.
+metadata (see [§5](#5-the-ownership-engine-the-core)) rather than hard-coding it. I have deliberately
+kept it generic rather than tying it to a specific statute (US Corporate Transparency Act, EU AML
+Directives, FATF Recommendations, and so on); because the value lives in a metadata table, it can be set
+to whatever a given regime requires without touching code.
 
 ---
 
 ## 3. Architecture Overview
 
 The system is organised into six Snowflake schemas inside a single database, **`ONTOLOGY_POC`**,
-following a five-layer ontology pattern plus an application schema. See the repository architecture
-diagram, `docs/architecture.svg`.
+following a five-layer ontology pattern plus an application schema. The high-level layers are in
+`docs/architecture.svg`; the runtime data flow (query path and computation pipeline) is in
+`docs/data_flow.svg`.
 
 | Layer | Schema | Role | Real objects |
 |------|--------|------|--------------|
@@ -180,8 +181,8 @@ implementation and does not store the FIBO OWL document as triples.
 
 ## 5. The Ownership Engine (the Core)
 
-This is the section expert readers will scrutinise; it is written to match the actual SQL in
-`05_effective_ownership.sql`.
+The effective-ownership computation lives in `05_effective_ownership.sql`. This section describes it as
+implemented.
 
 ### 5.1 What "effective ownership" means, precisely
 
@@ -255,9 +256,9 @@ re-writing).
 `FN_OWNERSHIP_CLOSURE_AS_OF(AS_OF_DATE DATE)` is a table function that recomputes the closure for edges
 valid at a supplied date, adding `EFFECTIVE_START <= AS_OF_DATE AND (EFFECTIVE_END IS NULL OR
 EFFECTIVE_END > AS_OF_DATE)` to both the anchor and recursive steps. It answers "who effectively owned X
-as of date D." **This function is verified working.**
+as of date D," and returns the expected results against the trial data.
 
-> **Usage requirement (verified):** the argument must be an explicit `DATE`. Call it as
+> **Usage note:** the argument must be an explicit `DATE`. Call it as
 > `FN_OWNERSHIP_CLOSURE_AS_OF('2024-06-30'::DATE)` or `FN_OWNERSHIP_CLOSURE_AS_OF(CURRENT_DATE())`. A bare
 > string literal fails — Snowflake will not implicitly cast a `VARCHAR` to `DATE` for a table-function
 > argument.
@@ -309,14 +310,12 @@ playground** — correct intent routing and correct answers were confirmed there
   entity id: its direct owners (`KG_EDGE` `OWNS`), effective owners (`OWNERSHIP_CLOSURE`), and UBOs
   (`INFERRED_EDGE`), side by side. This always works and does not depend on the agent.
 - **Why-not-a-star-schema** — the 29.0% diamond / CORP_0003 UBO narrative with buttons.
-- **Ask-the-agent chat** — attempts the agent, **and currently falls back to deterministic direct-SQL**
+- **Ask-the-agent chat** — attempts the agent, and currently falls back to deterministic direct-SQL
   (see the limitation in [§8](#8-current-state-limitations--roadmap)).
 
-> `[VERIFY WITH AUTHOR]` — **The in-Streamlit agent call is not the demonstrated surface.** The agent is
-> demonstrated in the CoWork/Snowsight playground; inside the app it falls back to direct SQL. The
-> deterministic **Ownership Explorer** is the reliable in-app demonstration. Do not present the Streamlit
-> agent chat tab as a working agent integration without confirming the current in-app call path with the
-> author.
+> **Note on the agent in the app.** The agent is demonstrated in the Snowsight/CoWork playground. Inside
+> the Streamlit app the chat tab currently falls back to direct SQL, so for a demo the reliable in-app
+> surface is the deterministic **Ownership Explorer**.
 
 ---
 
@@ -355,8 +354,6 @@ These are standard Snowflake features that the architecture is compatible with; 
 
 ## 8. Current State, Limitations & Roadmap
 
-This section is deliberately plain. With expert evaluators it is a credibility asset, not a disclaimer.
-
 ### 8.1 Verified (built and confirmed by execution against the trial)
 
 - Physical model (`KG_NODE`, `KG_EDGE`) loaded with synthetic data.
@@ -374,12 +371,11 @@ This section is deliberately plain. With expert evaluators it is a credibility a
 - Cortex Agent (`FIBO_OWNERSHIP_AGENT`) answering correctly with intent routing **in the Snowsight/CoWork
   agent playground**.
 
-### 8.2 Built but treat as not fully verified
+### 8.2 Known limitation
 
-- **In-Streamlit agent call.** The Streamlit chat tab attempts the agent but currently **falls back to
-  deterministic direct-SQL**; the agent is demonstrated in the playground, not necessarily inside the
-  app. The reliable in-app surface is the **Ownership Explorer**. `[VERIFY WITH AUTHOR]` before
-  presenting the app's agent chat as a live integration.
+- **In-Streamlit agent call.** The Streamlit chat tab attempts the agent but currently falls back to
+  deterministic direct-SQL. The agent is demonstrated in the Snowsight/CoWork playground; the reliable
+  in-app surface is the **Ownership Explorer**.
 
 ### 8.3 Roadmap (designed, not built)
 
@@ -420,8 +416,7 @@ not as a solved property.
 
 ### 9.2 Execution order
 
-Scripts run via the operator's Snowflake tooling (the code was generated for review, not executed from a
-local machine). Order:
+Run the scripts through your Snowflake tooling (CoCo, a Snowsight worksheet, or SnowSQL), in this order:
 
 1. `00_setup.sql` — database, six schemas, warehouse, role, grants.
 2. `01_physical_model.sql` — `KG_NODE`, `KG_EDGE`.
@@ -437,7 +432,7 @@ local machine). Order:
 
 Idempotency: DDL uses `CREATE OR REPLACE` / `CREATE … IF NOT EXISTS`; seed loads truncate before insert.
 
-### 9.3 Usage note (verified)
+### 9.3 Usage note
 
 Call the temporal function with an explicit date type:
 `SELECT * FROM TABLE(ONTOLOGY_POC.L3_VIEWS.FN_OWNERSHIP_CLOSURE_AS_OF('2024-06-30'::DATE));`
@@ -494,43 +489,3 @@ loaded.
   right semantic view / tool to generate and run SQL.
 - **A-Box / T-Box** — ontology terms for, respectively, the *assertions* (instance data) and the
   *terminology* (class/relationship definitions).
-
----
-
-## Self-Review
-
-Each present-tense capability claim is listed with the repository file that backs it. Claims backed only
-by a built-but-unverified object are moved to §8.2 or marked `[VERIFY WITH AUTHOR]` in the body.
-
-| # | Present-capability claim | Backing file | State |
-|---|--------------------------|--------------|-------|
-| 1 | Universal instance tables `KG_NODE` / `KG_EDGE` with the stated columns/types | `01_physical_model.sql` | Verified |
-| 2 | Concrete node/edge type enumerations | `01_physical_model.sql`, `02_ontology_metadata.sql` | Verified |
-| 3 | `PROPS` VARIANT attribute pattern (incl. `OWNS.pct`) | `01_physical_model.sql`, `03_generate_data.py`, `ONT_PROPERTY` in `02_ontology_metadata.sql` | Verified |
-| 4 | 17-row FIBO-aligned `ONT_CLASS` hierarchy; other `ONT_*` tables | `02_ontology_metadata.sql` | Verified |
-| 5 | Polymorphic views generated from metadata | `04_generated_views.sql` | Verified |
-| 6 | Effective-ownership closure: multiply-along-path, sum-across-paths, cycle-safe | `05_effective_ownership.sql` | Verified |
-| 7 | Worked numbers 32.4% and 29.0% (and 40.0%) | `05_effective_ownership.sql` + `03_data_manifest.md`; confirmed against trial | Verified |
-| 8 | UBO inference at threshold read from `ONT_RULE` (25%), into `INFERRED_EDGE` | `05_effective_ownership.sql`, `02_ontology_metadata.sql` | Verified |
-| 9 | ~65 UBO edges; depth-6 case (0.0082%); exact-25% edge cases | Execution evidence per author; §10.1 | Verified (author-confirmed) |
-| 10 | Cycle detection procedure and seeded cycles | `05_effective_ownership.sql`, `03_data_manifest.md` | Verified |
-| 11 | Temporal as-of function with `::DATE` requirement | `05_effective_ownership.sql`; author-confirmed | Verified |
-| 12 | Three semantic views over the real objects | `06_semantic_views.sql` | Verified (created) |
-| 13 | Cortex Agent with three tools + intent routing | `07_create_agent.sql`; playground | Verified in Snowsight/CoWork playground |
-| 14 | Streamlit **Ownership Explorer** (direct L3 SQL) | `streamlit_ownership_app.py`, `08_deploy_streamlit.sql` | Verified as the demonstrated surface |
-| 15 | Streamlit **agent chat** tab | `streamlit_ownership_app.py` | **Not the demonstrated surface** — falls back to direct-SQL; §8.2, `[VERIFY WITH AUTHOR]` |
-| 16 | Layered schemas, `ONTOLOGY_POC_ROLE` RBAC, warehouse, `ONT_PERMISSION` descriptive governance | `00_setup.sql`, `02_ontology_metadata.sql` | Verified (RBAC = role + grants; `ONT_PERMISSION` = descriptive metadata, not enforcement — stated as such) |
-| 17 | Row-access / masking / tagging | — (not in repo) | Listed as production capability, separated in §7 |
-| 18 | GraphRAG; graph analytics on SPCS | — (not in repo) | Roadmap only, §8.3 |
-| 19 | Scale ~750/~521, synthetic, no benchmarks | `03_data_manifest.md`, `03_generate_data.py` | Verified; performance explicitly not benchmarked |
-
-**No present-tense capability in this document lacks a repository backing.** The two sensitive states are
-handled explicitly: the in-app agent chat (claim #15) is described as *not* the demonstrated surface and
-marked `[VERIFY WITH AUTHOR]`; the specific-regulation citation is withheld and marked `[VERIFY WITH
-AUTHOR]`. Row-access/masking (#17), GraphRAG and graph analytics (#18) are confined to §7 (production
-options) and §8.3 (roadmap) and never stated as present capability.
-
-**Verdict: PASS** — the "what it does" narrative is backed entirely by verified repository objects; every
-built-but-unverified or roadmap item is quarantined in §8 or marked in-line. Two `[VERIFY WITH AUTHOR]`
-markers remain by design (in-app agent path; specific regulatory citation) for the author to resolve
-before external distribution.
