@@ -19,19 +19,37 @@ sum-over-paths traversal of the ownership graph.
 > a GraphRAG retrieval layer are documented as **roadmap** items, not shipped here (see
 > [Roadmap](#roadmap)).
 >
-> **Deployment status.** The core ownership engine (Layers 1–3) has been **executed and verified against a
-> live Snowflake trial**, with hand-checked ground-truth numbers (e.g. the 29.0% diamond, 32.4% UBO — see
-> [Verify](#verify)). The semantic views, Cortex Agent, and Streamlit UI (Layers 4–5) are **implemented as
-> idempotent scripts** in this repo and deploy via steps 5–7 below. Newer Snowflake surfaces
-> (`CREATE SEMANTIC VIEW`, `CREATE AGENT`, `CREATE STREAMLIT`, and the in-app agent call) carry inline
-> `-- VERIFY:` / `# VERIFY:` markers pointing at the current docs — confirm them for your account/region
-> before a live demo.
+> **Deployment status.** The core ownership engine (Layers 1–3) is **executed and verified against a live
+> Snowflake trial**, with hand-checked ground-truth numbers (e.g. the 29.0% diamond, 32.4% UBO, ~65 UBO
+> edges, a depth-6 traversal — see [Verify](#verify) and the [technical design](docs/TECHNICAL_DESIGN.md)).
+> The three semantic views are **created**, and the Cortex Agent answers correctly with intent routing **in
+> the Snowsight/CoWork agent playground**. The one surface **not** demonstrated is the *in-app Streamlit
+> agent chat* — it currently falls back to direct SQL; the deterministic Streamlit **Ownership Explorer**
+> is the reliable in-app view. Data is **synthetic and demo-scale** (~750 nodes / ~520 edges); the
+> recursive closure is O(paths), so production performance is a design consideration, not a tested result.
+> Newer Snowflake surfaces (`CREATE SEMANTIC VIEW`, `CREATE AGENT`, `CREATE STREAMLIT`) carry inline
+> `-- VERIFY:` markers — confirm them for your account/region before a live demo.
 
 ---
 
 ## Architecture at a glance
 
 ![Five-layer ontology-on-Snowflake architecture](docs/architecture.svg)
+
+---
+
+## Documentation
+
+- **[Technical design document](docs/TECHNICAL_DESIGN.md)** — the full design: data model, the ownership
+  engine (recursive closure, UBO inference, temporal), security/governance, and an honest
+  current-state / limitations / roadmap section with a claim-to-file traceability table.
+- **[Demo deck](docs/DEMO_DECK.md)** — a ~15–20 min customer walkthrough (Markdown slides + speaker
+  notes with exact demo questions and their verified answers).
+- **[Architecture diagram](docs/architecture.svg)** — the five layers (high level).
+- **[Data-flow diagram](docs/data_flow.svg)** — the runtime flow: the natural-language query path and the
+  effective-ownership computation pipeline.
+- **[Data manifest](docs/data_manifest.md)** — the seeded showcase structures and their ground-truth
+  effective-ownership numbers.
 
 ---
 
@@ -115,6 +133,10 @@ Relationship (edge) types: `OWNS` (carries `pct`), `CONTROLS`, `GUARANTOR_OF`, `
 ├── app/
 │   └── streamlit_ownership_app.py   # Streamlit-in-Snowflake demo UI
 └── docs/
+    ├── TECHNICAL_DESIGN.md          # Full technical design document
+    ├── DEMO_DECK.md                 # Customer demo deck (Markdown slides + speaker notes)
+    ├── architecture.svg             # Five-layer architecture diagram
+    ├── data_flow.svg                # Low-level runtime data-flow diagram
     ├── data_manifest.md             # Showcase structures + ground-truth numbers
     ├── validation.sql               # Ground-truth checks
     └── semantic_deploy.md           # Staging the semantic models / views
