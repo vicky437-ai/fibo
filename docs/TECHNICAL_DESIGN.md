@@ -1,19 +1,6 @@
 # Technical Design Document
 ## Ontology on Snowflake — Beneficial Ownership & Counterparty Risk
 
-**Status:** Working proof-of-concept on a Snowflake trial account. Demo scale, synthetic data.
-**Audience:** Technical evaluators (data platform, financial-crime technology, solution architecture).
-**Scope of this document:** the design as implemented in the repository, with a clearly separated
-current-state / limitations / roadmap section. Every present-tense capability in this document is traced
-to a specific repository file in the [Self-Review](#self-review) at the end.
-
-> **Reading note on honesty.** This document distinguishes three states throughout: **verified** (built
-> and confirmed by execution against the trial), **built but not independently re-verified** (marked
-> `[VERIFY WITH AUTHOR]`), and **roadmap** (designed, not built). The [Current State, Limitations &
-> Roadmap](#8-current-state-limitations--roadmap) section is the authoritative summary of these states.
-
----
-
 ## 1. Executive Summary
 
 This system implements an **ontology and knowledge graph natively on Snowflake** — no external graph
